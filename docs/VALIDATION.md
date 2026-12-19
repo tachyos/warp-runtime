@@ -1,10 +1,10 @@
 # Warp 验证计划
 
-> 文内版本 **v1.5**（2026-12-19）。当前为验证设计，不是已通过的测试报告。
+> 文内版本 **v1.6**（2026-12-19）。当前为验证设计，不是已通过的测试报告。
 
 ## A. 契约门
 
-`runtime-profile.v0.2.json` 中的新合同执行引用必须使用 `owner:kind:id@version#sha256=<digest>`。`runtime_kind=inference` 或 `model_instance` 时，`inference_plan_ref` 与 `backend_variant_ref` 必须同时存在并带摘要。`agent` 和 `tool` Profile 必须省略或显式置空这两个字段。Schema、Rust 验证器和负向样例必须按同一矩阵执行。`runtime-profile.v0.1.json` 只用于历史兼容读取，不能作为新执行合同发布。
+`runtime-profile.v0.3.json` 中的新契约执行引用必须使用类型化的 `owner:kind:id@version#sha256=<digest>`。`inference_plan_ref` 只能使用 `tachy-infer:infer-plan`，`backend_variant_ref` 只能使用 `tachy-infer:backend-variant`。`runtime_kind=inference` 或 `model_instance` 时，两者必须同时存在并带摘要。`agent` 和 `tool` Profile 必须省略或显式置空这两个字段。Schema、Rust 验证器和负向样例必须按同一矩阵执行。`runtime-profile.v0.1.json` 只用于历史兼容读取，v0.2 只用于过渡读取，不能作为新执行契约发布。
 
 ## A.1 本机 Rust 参考实现
 
@@ -29,6 +29,14 @@
 - `profile_revision`、`run_epoch`、`attempt` 和 `fencing_token` 缺失时拒绝
 - 不可移植字段扫描，禁止裸指针、MR、QP、文件描述符和长期密钥
 - Provider 能力声明与实际负向测试一致
+
+## A.2 TachyAware RouteDecision 激活门
+
+Warp 将 `RouteDecision` 视为不可信候选。Activation 前重新验证 RouteScope 签名、tenant、RunEpoch、租约 epoch、fencing token、模型修订、布局指纹、环境纪元、Provider revision、数据预算、Completion 引用和决定有效期。任何不匹配都必须拒绝或进入 Loom 已批准的回退，不能因为端点可达或框架缓存命中而放行。
+
+测试覆盖过期投影、旧 RouteDecision、重复激活、承诺违约、部分 Completion、取消后的迟到完成、NodeAgent 失联和 Control 失联。验证记录使用 `scope_id → request_id → decision_id → activation_id → completion_id` 关联。真实 GPU、Provider RPC 和跨节点迁移仍需单独实机证据。
+
+- v1.6（2026-12-19）：增加 TachyAware RouteDecision 的 Activation 二次验证、证据关联和失联安全行为门。
 
 ## B. 正确性门
 
@@ -89,12 +97,12 @@ Token 工厂记录 TTFT、TPOT、E2E、合格 Token、GPU 空转、数据就绪�
 
 - v1.1（2026-12-19）：增加 RuntimeKind 条件可空性、ArtifactRef 往返、引用格式和 PlanBundle 桥接负向验证门。
 
-- v0.7（2026-12-18）：加入五类推理框架适配器共享合同和 Capsule 隔离门。
+- v0.7（2026-12-18）：加入五类推理框架适配器共享契约和 Capsule 隔离门。
 
 - v0.6（2026-12-18）：加入 F 模型部署、M6/Spark Provider、CUDA 工具链探测和 Docker/NVIDIA Runtime 适配验证门。
 
 - v0.8（2026-12-18）：加入 Completion fencing、Provider revision、Profile layout drift 和 Capsule/Profile 验证门。
-- v0.9（2026-12-18）：加入 M6/Spark 只读加速器探测和 Warp Profile 推理合同引用验证门。
+- v0.9（2026-12-18）：加入 M6/Spark 只读加速器探测和 Warp Profile 推理契约引用验证门。
 - v1.0（2026-12-19）：增加 RuntimeKind 条件可空性、引用格式和 PlanBundle 桥接负向验证门。
 - v0.7（2026-12-18）：加入 NodeAgent、MockInferenceProvider 和 Provider 生命周期本机测试门。
 - v0.5（2026-12-18）：加入 `warp-core` 本机测试门和单进程能力边界。

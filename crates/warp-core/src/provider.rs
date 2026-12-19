@@ -2,7 +2,7 @@
 
 use crate::{
     ActivationIdentity, ActivationState, FencedWrite, ProviderCapabilities, RequiredCapabilities,
-    RuntimeActivation, StateBinding, WarpError,
+    RoutedActivationRequest, RuntimeActivation, StateBinding, WarpError,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -133,6 +133,24 @@ impl NodeAgent {
         }
     }
 
+    pub fn start_routed_activation(
+        &mut self,
+        identity: ActivationIdentity,
+        route: &RoutedActivationRequest,
+        required: &RequiredCapabilities,
+        provider: &MockInferenceProvider,
+        now_ms: u64,
+    ) -> Result<(), ProviderError> {
+        route.validate_at(
+            &identity,
+            &provider.provider_id,
+            self.facts.environment_epoch,
+            &provider.capabilities,
+            now_ms,
+        )?;
+        self.start_activation(identity, provider.provider_id.clone(), required, provider)
+    }
+
     pub fn start_activation(
         &mut self,
         identity: ActivationIdentity,
@@ -195,9 +213,31 @@ mod tests {
         ActivationIdentity {
             activation_id: "a-1".into(),
             run_id: "r-1".into(),
+            tenant_id: "tenant-a".into(),
             run_epoch: 1,
             attempt: 1,
             fencing_token: "f-1".into(),
+        }
+    }
+
+    fn routed_request() -> RoutedActivationRequest {
+        RoutedActivationRequest {
+            decision_id: "decision-1".into(),
+            scope_id: "scope-1".into(),
+            namespace_digest: "sha256:namespace".into(),
+            policy_revision: "policy-v1".into(),
+            selected_endpoint: "infer".into(),
+            run_id: "r-1".into(),
+            tenant_id: "tenant-a".into(),
+            run_epoch: 1,
+            environment_epoch_ref: "env-3".into(),
+            environment_epoch: 3,
+            lease_epoch: 7,
+            fencing_token_digest: "digest:f-1".into(),
+            activation_fencing_digest: "digest:f-1".into(),
+            provider_revision: "mock-v1".into(),
+            layout_fingerprint: "paged-kv-v1".into(),
+            expires_at_ms: 1_000,
         }
     }
 
@@ -220,6 +260,141 @@ mod tests {
             node.activation("a-1").unwrap().state,
             ActivationState::Active
         );
+    }
+
+    #[test]
+    fn routed_activation_accepts_scope_decision_for_matching_provider() {
+        let mut node = NodeAgent::new("node-a", 3);
+        let provider = MockInferenceProvider::new("infer", 3);
+        node.register_provider("infer");
+
+        node.start_routed_activation(
+            identity(),
+            &routed_request(),
+            &RequiredCapabilities {
+                layout: Some("paged-kv-v1".into()),
+                ..Default::default()
+            },
+            &provider,
+            10,
+        )
+        .unwrap();
+
+        assert_eq!(
+            node.activation("a-1").unwrap().state,
+            ActivationState::Active
+        );
+    }
+
+    #[test]
+    fn routed_activation_rejects_expired_decision_before_activation() {
+        let mut node = NodeAgent::new("node-a", 3);
+        let provider = MockInferenceProvider::new("infer", 3);
+        node.register_provider("infer");
+        let mut route = routed_request();
+        route.expires_at_ms = 10;
+
+        assert!(matches!(
+            node.start_routed_activation(
+                identity(),
+                &route,
+                &RequiredCapabilities::default(),
+                &provider,
+                10,
+            ),
+            Err(ProviderError::Warp(WarpError::RouteDecisionExpired))
+        ));
+        assert!(node.activation("a-1").is_none());
+    }
+
+    #[test]
+    fn routed_activation_rejects_stale_epoch_and_fencing() {
+        let mut node = NodeAgent::new("node-a", 3);
+        let provider = MockInferenceProvider::new("infer", 3);
+        node.register_provider("infer");
+
+        let mut stale_epoch = routed_request();
+        stale_epoch.environment_epoch = 2;
+        assert!(matches!(
+            node.start_routed_activation(
+                identity(),
+                &stale_epoch,
+                &RequiredCapabilities::default(),
+                &provider,
+                10,
+            ),
+            Err(ProviderError::Warp(WarpError::EpochMismatch { .. }))
+        ));
+
+        let mut stale_fencing = routed_request();
+        stale_fencing.activation_fencing_digest = "digest:f-old".into();
+        assert!(matches!(
+            node.start_routed_activation(
+                identity(),
+                &stale_fencing,
+                &RequiredCapabilities::default(),
+                &provider,
+                10,
+            ),
+            Err(ProviderError::Warp(WarpError::LeaseEpochMismatch))
+        ));
+        assert!(node.activation("a-1").is_none());
+    }
+
+    #[test]
+    fn routed_activation_rejects_provider_revision_and_layout_drift() {
+        let mut node = NodeAgent::new("node-a", 3);
+        let provider = MockInferenceProvider::new("infer", 3);
+        node.register_provider("infer");
+
+        let mut wrong_revision = routed_request();
+        wrong_revision.provider_revision = "mock-v0".into();
+        assert!(matches!(
+            node.start_routed_activation(
+                identity(),
+                &wrong_revision,
+                &RequiredCapabilities::default(),
+                &provider,
+                10,
+            ),
+            Err(ProviderError::Warp(WarpError::ProviderRevisionMismatch))
+        ));
+
+        let mut wrong_layout = routed_request();
+        wrong_layout.layout_fingerprint = "unknown-layout".into();
+        assert!(matches!(
+            node.start_routed_activation(
+                identity(),
+                &wrong_layout,
+                &RequiredCapabilities::default(),
+                &provider,
+                10,
+            ),
+            Err(ProviderError::Warp(WarpError::LayoutMismatch { .. }))
+        ));
+        assert!(node.activation("a-1").is_none());
+    }
+
+    #[test]
+    fn routed_activation_rejects_cross_tenant_decision() {
+        let mut node = NodeAgent::new("node-a", 3);
+        let provider = MockInferenceProvider::new("infer", 3);
+        node.register_provider("infer");
+        let mut route = routed_request();
+        route.tenant_id = "tenant-b".into();
+
+        assert!(matches!(
+            node.start_routed_activation(
+                identity(),
+                &route,
+                &RequiredCapabilities::default(),
+                &provider,
+                10,
+            ),
+            Err(ProviderError::Warp(WarpError::RouteDecisionMismatch(field)))
+                if field == "tenant identity"
+        ));
+        assert!(node.activation("a-1").is_none());
     }
 
     #[test]

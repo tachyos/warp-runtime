@@ -194,6 +194,7 @@ mod tests {
         ActivationIdentity {
             activation_id: "activation-1".into(),
             run_id: "run-1".into(),
+            tenant_id: "tenant-a".into(),
             run_epoch: 7,
             attempt: 2,
             fencing_token: "fence-1".into(),

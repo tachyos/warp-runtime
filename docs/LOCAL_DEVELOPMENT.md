@@ -33,7 +33,7 @@ Mock Provider 不执行模型算子，也不代表 GPU 性能。它只用于验�
 - StateBinding 完整命中、部分命中、Miss、陈旧、校验失败和权限失败
 - 发布前绑定请求租户、布局指纹和运行纪元校验，跨租户或陈旧布局自动回退
 - 执行计划的 guards 或状态绑定失败时 Replay fallback
-- JSON 合同序列化回环测试
+- JSON 契约序列化回环测试
 - NodeAgent 注册 Provider、启动 Activation 和绑定 StateBinding
 - MockInferenceProvider 的幂等请求、输出摘要和 fencing 拒绝
 - Provider 能力、环境纪元、租户和布局的启动前检查

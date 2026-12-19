@@ -97,6 +97,10 @@ pub enum WarpError {
     },
     PermissionDenied,
     BindingUnavailable,
+    RouteDecisionExpired,
+    RouteDecisionMismatch(String),
+    LeaseEpochMismatch,
+    ProviderRevisionMismatch,
 }
 
 impl fmt::Display for WarpError {
@@ -121,6 +125,10 @@ impl fmt::Display for WarpError {
             ),
             Self::PermissionDenied => write!(f, "state permission denied"),
             Self::BindingUnavailable => write!(f, "state binding unavailable"),
+            Self::RouteDecisionExpired => write!(f, "route decision expired"),
+            Self::RouteDecisionMismatch(field) => write!(f, "route decision mismatch: {field}"),
+            Self::LeaseEpochMismatch => write!(f, "lease epoch is invalid"),
+            Self::ProviderRevisionMismatch => write!(f, "provider revision mismatch"),
         }
     }
 }
@@ -131,9 +139,103 @@ impl std::error::Error for WarpError {}
 pub struct ActivationIdentity {
     pub activation_id: String,
     pub run_id: String,
+    pub tenant_id: String,
     pub run_epoch: u64,
     pub attempt: u32,
     pub fencing_token: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoutedActivationRequest {
+    pub decision_id: String,
+    pub scope_id: String,
+    pub namespace_digest: String,
+    pub policy_revision: String,
+    pub selected_endpoint: String,
+    pub run_id: String,
+    pub tenant_id: String,
+    pub run_epoch: u64,
+    /// Opaque epoch identifier carried from the routing layer. The numeric
+    /// `environment_epoch` below is the local Warp fence. Adapters must bind
+    /// both values explicitly instead of relying on an implicit conversion.
+    pub environment_epoch_ref: String,
+    pub environment_epoch: u64,
+    pub lease_epoch: u64,
+    pub fencing_token_digest: String,
+    pub activation_fencing_digest: String,
+    pub provider_revision: String,
+    pub layout_fingerprint: String,
+    pub expires_at_ms: u64,
+}
+
+impl RoutedActivationRequest {
+    pub fn validate_at(
+        &self,
+        identity: &ActivationIdentity,
+        provider_id: &str,
+        node_environment_epoch: u64,
+        provider: &ProviderCapabilities,
+        now_ms: u64,
+    ) -> Result<(), WarpError> {
+        if self.decision_id.is_empty()
+            || self.scope_id.is_empty()
+            || self.namespace_digest.is_empty()
+            || self.policy_revision.is_empty()
+            || self.tenant_id.is_empty()
+            || self.environment_epoch_ref.is_empty()
+        {
+            return Err(WarpError::RouteDecisionMismatch("identity metadata".into()));
+        }
+        if now_ms >= self.expires_at_ms {
+            return Err(WarpError::RouteDecisionExpired);
+        }
+        if self.selected_endpoint != provider_id {
+            return Err(WarpError::RouteDecisionMismatch("selected_endpoint".into()));
+        }
+        if self.tenant_id != identity.tenant_id
+            || self.run_id != identity.run_id
+            || self.run_epoch != identity.run_epoch
+        {
+            return Err(WarpError::RouteDecisionMismatch(
+                if self.tenant_id != identity.tenant_id {
+                    "tenant identity"
+                } else {
+                    "run identity"
+                }
+                .into(),
+            ));
+        }
+        if self.environment_epoch != node_environment_epoch
+            || self.environment_epoch != provider.environment_epoch
+        {
+            return Err(WarpError::EpochMismatch {
+                expected: node_environment_epoch,
+                actual: self.environment_epoch,
+            });
+        }
+        if self.lease_epoch == 0
+            || self.fencing_token_digest.is_empty()
+            || self.fencing_token_digest != self.activation_fencing_digest
+            || self.fencing_token_digest != format!("digest:{}", identity.fencing_token)
+        {
+            return Err(WarpError::LeaseEpochMismatch);
+        }
+        if self.provider_revision != provider.provider_revision {
+            return Err(WarpError::ProviderRevisionMismatch);
+        }
+        if self.layout_fingerprint.is_empty()
+            || !provider
+                .supported_layouts
+                .iter()
+                .any(|layout| layout == &self.layout_fingerprint)
+        {
+            return Err(WarpError::LayoutMismatch {
+                expected: self.layout_fingerprint.clone(),
+                actual: None,
+            });
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -374,6 +476,7 @@ mod tests {
         ActivationIdentity {
             activation_id: "a-1".into(),
             run_id: "run-1".into(),
+            tenant_id: "tenant-a".into(),
             run_epoch: 7,
             attempt: 1,
             fencing_token: "f-7".into(),

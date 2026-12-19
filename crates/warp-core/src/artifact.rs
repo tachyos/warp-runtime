@@ -142,68 +142,27 @@ impl ArtifactVerifier {
             return Err(VerificationError::WrongRuntimeKind);
         }
         match (&profile.inference_plan_ref, &profile.backend_variant_ref) {
-            (Some(plan), Some(variant))
-                if is_canonical_contract_ref(plan, "tachy-infer", "infer-plan")
-                    && is_canonical_contract_ref(variant, "tachy-infer", "backend-variant") =>
-            {
-                Ok(())
-            }
-            (Some(_), Some(_)) => Err(VerificationError::InvalidInferenceReference),
+            (Some(plan), Some(variant)) => validate_inference_contract_refs(plan, variant),
             _ => Err(VerificationError::MissingInferenceEvidence),
         }
     }
 }
 
-/// Validate the execution-time cross-repository reference form. Legacy opaque
-/// strings must be converted by a separately audited control-plane adapter.
-fn is_canonical_contract_ref(value: &str, expected_owner: &str, expected_kind: &str) -> bool {
-    let Some((base, digest)) = value.split_once("#sha256=") else {
-        return false;
-    };
-    if digest.len() != 64
-        || !digest
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+pub fn validate_inference_contract_refs(
+    plan: &str,
+    variant: &str,
+) -> Result<(), VerificationError> {
+    if tachy_contract_ref::ContractRef::parse_typed(plan, "tachy-infer", "infer-plan").is_err()
+        || tachy_contract_ref::ContractRef::parse_typed(
+            variant,
+            "tachy-infer",
+            "backend-variant",
+        )
+        .is_err()
     {
-        return false;
+        return Err(VerificationError::InvalidInferenceReference);
     }
-    let Some((owner_kind_id, version)) = base.rsplit_once('@') else {
-        return false;
-    };
-    if version.is_empty()
-        || version
-            .chars()
-            .any(|ch| ch.is_whitespace() || matches!(ch, ':' | '#' | '@'))
-    {
-        return false;
-    }
-    let mut parts = owner_kind_id.split(':');
-    let Some(owner) = parts.next() else {
-        return false;
-    };
-    let Some(kind) = parts.next() else {
-        return false;
-    };
-    let Some(id) = parts.next() else { return false };
-    if parts.next().is_some()
-        || owner != expected_owner
-        || kind != expected_kind
-        || !stable_name(owner)
-        || !stable_name(kind)
-    {
-        return false;
-    }
-    !id.is_empty()
-        && id
-            .chars()
-            .all(|ch| !ch.is_whitespace() && !matches!(ch, ':' | '#' | '@'))
-}
-
-fn stable_name(value: &str) -> bool {
-    !value.is_empty()
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -349,6 +308,7 @@ mod tests {
         let identity = ActivationIdentity {
             activation_id: "a".into(),
             run_id: "run".into(),
+            tenant_id: "tenant-a".into(),
             run_epoch: 2,
             attempt: 1,
             fencing_token: "f".into(),

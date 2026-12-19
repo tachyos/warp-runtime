@@ -9,7 +9,7 @@
 
 所有设计、实现和性能优化都必须先保持数据身份、权限、完整性、隔离、计算正确性、回退和审计，再在相同安全边界内追求性能。不得以性能收益换取数据泄露、错误计算、权限扩大、不可审计副作用或未经验证的正确性。
 
-**Warp** 对应中文“曲率”。它借用曲率驱动局部时空的科幻意象，表示执行封体携带状态跨越节点、Cell 和资源域。Warp Runtime 是 AI 工厂的执行容器层，承载执行封体、运行激活和执行片，不承担全局调度，也不把 OCI 镜像、Pod 或 Docker 守护进程作为最高层合同。
+**Warp** 对应中文“曲率”。它借用曲率驱动局部时空的科幻意象，表示执行封体携带状态跨越节点、Cell 和资源域。Warp Runtime 是 AI 工厂的执行容器层，承载执行封体、运行激活和执行片，不承担全局调度，也不把 OCI 镜像、Pod 或 Docker 守护进程作为最高层契约。
 
 Warp 与 [Loom Orchestrator](https://github.com/tachyos/loom-orchestrator/blob/main/README.md) 配套使用。Loom 决定一个逻辑运行何时、在哪里以及以什么生命周期动作获得资源。Warp 在节点上验证制品与能力，建立隔离和资源租约，连接推理、Agent、工具与状态 Provider，报告完成并结算资源。Web 控制台属于 Loom 的控制和监督面，不能绕过 Loom 直接连接 Warp Provider、GPU、Docker socket 或 Podman socket。
 
@@ -19,7 +19,7 @@ Warp 与 [Loom Orchestrator](https://github.com/tachyos/loom-orchestrator/blob/m
 |---|---|---|---|
 | Warp Runtime | 曲率运行时 | 节点执行、Provider、沙箱和资源结算系统 | 仓库与产品 |
 | Warp Bubble | 曲率泡 | 一次隔离的推理、Agent 或工具执行空间 | 执行对象 |
-| Warp Profile | 曲率配置 | 不可变的制品、Provider、能力、布局和安全合同 | 运行组合 |
+| Warp Profile | 曲率配置 | 不可变的制品、Provider、能力、布局和安全契约 | 运行组合 |
 | Warp Capsule | 曲率封装 | 用于暂停、恢复、迁移和分叉的续体与状态封装 | 可迁移材料 |
 | Warp Factor | 曲率因子 | Loom 基于环境事实计算的候选动作收益估计 | 调度派生指标 |
 
@@ -50,7 +50,7 @@ Warp 与 [Loom Orchestrator](https://github.com/tachyos/loom-orchestrator/blob/m
 
 Warp 消费 Tachy 数据层的 `DataObjectRef`、`DataDemand`、`DataBudget`、`DataLease`、`PlanBundle` 和 `Completion`。Warp 不建立第二套数据身份，也不把 `tachy-exec` 的有界数据 DAG 变成 Agent 业务图。
 
-Warp 消费 Loom 发放的 `RuntimeActivation`、`ExecutionQuantum`、`run_epoch` 和 `fencing_token`。Loom 是调度权威，Warp 是节点执行权威。两者通过版本化合同协作，避免把控制面查询放进逐 Token 路径。
+Warp 消费 Loom 发放的 `RuntimeActivation`、`ExecutionQuantum`、`run_epoch` 和 `fencing_token`。Loom 是调度权威，Warp 是节点执行权威。两者通过版本化契约协作，避免把控制面查询放进逐 Token 路径。
 
 ## 状态
 

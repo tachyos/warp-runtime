@@ -1,11 +1,17 @@
 # Warp Runtime 架构设计
 
-> 文内版本 **v0.21**（2026-12-19）。
+## Console CLI 与联合预检
+
+Warp 向 Console 提供 Provider 和执行能力事实。能力摘要必须明确区分 Profile 验证、租户绑定、环境纪元、Completion fencing 等已经有参考切片的安全边界，以及真实 GPU 生命周期、NodeAgent、Provider SDK、沙箱和跨节点迁移仍未接入的部分。`tachyctl` 不直接连接 Warp Provider，Console 的联合预检只消费带版本和来源的摘要。
+
+Warp 的能力事实不能授予执行权限。真正的 Activation 必须继续经过 Loom 命令、Warp 本地硬约束、资源租约、fencing 和 Completion。任何能力缺失或环境纪元漂移都应进入拒绝或安全回退，不能为了性能比较而降级为“可用”。
+
+> 文内版本 **v0.23**（2026-12-19）。
 > 文档定位：AI 工厂执行容器与节点运行时的设计基线。本文只描述 Warp 的职责，不替代 Tachy 数据层标准或 Loom 调度器设计。
 
 ## 0. 命名与对象关系
 
-v0.2 Runtime Profile Schema 与 `warp-core::RuntimeProfile` 保持字段级一致，包含 `RequiredCapabilitiesContract`、`layout_fingerprint` 和 `environment_epoch`。v0.1 Schema 保留为历史兼容读取格式，新发布的执行合同必须使用 v0.2。
+v0.3 Runtime Profile Schema 与 `warp-core::RuntimeProfile` 保持字段级一致，包含 `RequiredCapabilitiesContract`、`layout_fingerprint` 和 `environment_epoch`，并固定 `infer-plan` 与 `backend-variant` 的属主和 kind。v0.1 Schema 保留为历史兼容读取格式，v0.2 仅用于过渡读取，新发布的执行契约必须使用 v0.3。
 
 
 ## Tachy 生态核心原则
@@ -20,13 +26,13 @@ Warp 对应中文“曲率”，Tachy 对应中文“跃迁”。在本架构中
 - **Warp Bubble（曲率泡）** 是一次受资源、状态、权限和运行纪元保护的执行空间，对应 `ExecutionEnvelope` 的产品化称呼。
 - **Warp Profile（曲率配置）** 是不可变的 Provider、制品、能力、布局、沙箱和观测组合，对应 `RuntimeProfile`。
 - **Warp Capsule（曲率封装）** 是暂停、恢复、迁移和分叉使用的续体与状态引用组合，对应 `Continuation` 的可迁移产品视图。
-- **Warp Factor（曲率因子）** 是 Loom 产生的动态调度估计，不属于正确性依据，也不进入 Warp 的启动必填合同。
+- **Warp Factor（曲率因子）** 是 Loom 产生的动态调度估计，不属于正确性依据，也不进入 Warp 的启动必填契约。
 
 协议字段继续使用稳定的通用名称，产品界面和文档可以显示 Warp 名称，避免把品牌词写入数据层身份和底层 ABI。
 
 ## 1. 场景与边界
 
-跨仓推理和数据合同统一遵循生态权威文档 `tachy-ecosystem/docs/CONTRACT_REFERENCE_AND_PLAN_BUNDLE_BRIDGE.md`。Warp 的推理 Profile 只接受部署级 `InferPlan` 与 `BackendVariant` 的成对引用，不直接接受 TachyInfer `IncrementalPlan`。数据执行仍沿 `DataDemand → LogicalPlan → PlanBundle → TransferRequest → Completion` 链路进行，Warp 只绑定已验证的引用和运行事实。
+跨仓推理和数据契约统一遵循生态权威文档 `tachy-ecosystem/docs/CONTRACT_REFERENCE_AND_PLAN_BUNDLE_BRIDGE.md`。Warp 的推理 Profile 只接受部署级 `InferPlan` 与 `BackendVariant` 的成对引用，不直接接受 TachyInfer `IncrementalPlan`。数据执行仍沿 `DataDemand → LogicalPlan → PlanBundle → TransferRequest → Completion` 链路进行，Warp 只绑定已验证的引用和运行事实。
 
 ### 1.1 Token 工厂
 
@@ -95,7 +101,7 @@ Warp → Provider instance
 
 ### 2.1 ExecutionEnvelope
 
-封体描述一次可验证的执行合同。产品层将它称为 Warp Bubble。它不等于容器镜像，不能携带裸指针、长期密钥或节点私有路径。
+封体描述一次可验证的执行契约。产品层将它称为 Warp Bubble。它不等于容器镜像，不能携带裸指针、长期密钥或节点私有路径。
 
 ```text
 ExecutionEnvelope {
@@ -213,7 +219,7 @@ Warp 的 `InferenceProvider` 通过 TachyInfer Adapter Registry 接入 vLLM、SG
 
 框架内部的调度器、连续批处理、PagedAttention、RadixAttention、KVCacheManager、Dynamic SplitFuse 和 sampler 都属于局部执行实现。它们不能创建第二个 Run 权威、修改租约、跳过 StateLease、改变租户范围或发布未验证的 Completion。适配器必须记录框架版本、runtime ABI、engine 或 wheel 摘要、provider revision、设备架构和环境纪元。
 
-Spark 上的 TensorRT-LLM、vLLM、SGLang 和 DeepSpeed-FastGen 必须共享同一套 ArtifactManifest、ProviderCapabilities、资源合同和正确性测试。TGI 适配器保留兼容与迁移用途。M6 走 Metal、MLX 或 Core ML Provider，不把 CUDA 运行时假定为跨设备通用能力。
+Spark 上的 TensorRT-LLM、vLLM、SGLang 和 DeepSpeed-FastGen 必须共享同一套 ArtifactManifest、ProviderCapabilities、资源契约和正确性测试。TGI 适配器保留兼容与迁移用途。M6 走 Metal、MLX 或 Core ML Provider，不把 CUDA 运行时假定为跨设备通用能力。
 
 ## 4.1 Web 控制台边界
 
@@ -227,7 +233,7 @@ Warp 向 Loom 和控制台后端提供受控的事实输出
 - 安全事件、沙箱事件和不确定工具结果
 - GPU、HBM、CPU、NIC、NVMe 和本地租约摘要
 
-控制台对 Warp 的暂停、恢复、取消、排空、隔离和回收操作必须通过 Loom Command API 生成带 `run_id`、`run_epoch`、`expected_version` 和幂等键的命令。Warp 只接受已经通过策略、权限、能力和 fencing 检查的执行合同。
+控制台对 Warp 的暂停、恢复、取消、排空、隔离和回收操作必须通过 Loom Command API 生成带 `run_id`、`run_epoch`、`expected_version` 和幂等键的命令。Warp 只接受已经通过策略、权限、能力和 fencing 检查的执行契约。
 
 模型不能直接连接 Warp Provider、GPU、Docker socket、Podman socket、节点 shell 或本地状态句柄。模型提出的动作由 Loom 进行硬约束检查和人工审批，再由 Warp 执行已经授权的 `RuntimeActivation`。
 
@@ -258,7 +264,7 @@ Wasm 适合低延迟和可复现的纯工具。微型虚拟机适合更强隔离
 
 ## 6.1 模型制品部署和节点 Provider
 
-Warp 接收 Loom 生成的部署阶段 `ExecutionEnvelope`，完成制品清单、签名、摘要、许可证、SBOM、RuntimeProfile、Provider 能力、资源合同和环境纪元验证。Warp 不接受来自浏览器、模型输出或 Docker CLI 的未签名启动参数。
+Warp 接收 Loom 生成的部署阶段 `ExecutionEnvelope`，完成制品清单、签名、摘要、许可证、SBOM、RuntimeProfile、Provider 能力、资源契约和环境纪元验证。Warp 不接受来自浏览器、模型输出或 Docker CLI 的未签名启动参数。
 
 部署阶段可以包含下载后校验、缓存准备、模型预热、Canary、健康检查、正确性测试和性能测试。每个阶段都绑定 `run_id`、`run_epoch`、`activation_id`、`profile_revision`、`artifact_manifest_digest` 和 `fencing_token`。摘要或 Profile 漂移会在激活前拒绝。
 
@@ -277,7 +283,7 @@ Docker/NVIDIA Runtime 是 Spark 的部署适配器。Warp NodeAgent 通过受控
 - RuntimeProfile 更新不得静默改变既有 Run
 - Provider 未声明的能力不得被调度器使用
 - UsageRecord 派生失败不得阻塞安全回退，也不得伪造有效产出
-- 工具输出、检索内容和模型文本不能直接修改 CapabilityGrant、网络出口或资源合同
+- 工具输出、检索内容和模型文本不能直接修改 CapabilityGrant、网络出口或资源契约
 
 ## 7.1 数据层性能承诺的执行边界
 
@@ -302,9 +308,12 @@ v0.8 增加了 `warp-core` 本机 Rust 参考实现。它覆盖确定性 Activat
 
 ## 9. 服务化与集群节点控制
 
-`warp-core` 目前是单进程参考库。真实 Warp Runtime 需要增加 Node Control API、NodeAgent 守护进程、Provider 生命周期管理、Runtime Image/Profile Registry 客户端、设备资源控制、沙箱适配、健康检查、日志摘要、Completion 导出和故障恢复。它们必须复用现有 Activation、fencing、StateBinding、DeviceMemoryPool 和 Completion 合同。
+服务端口遵循生态 `SERVICE_PORTS.md`，Warp Provider 默认使用 `7313`。控制面
+端口不传输 GPU、KV 或模型数据。
 
-Warp Node Control API 只接受来自 Loom 或经过 Console 策略批准的签名执行合同。浏览器、模型和 Docker CLI 不能成为调用方。最小接口如下：
+`warp-core` 目前是单进程参考库。真实 Warp Runtime 需要增加 Node Control API、NodeAgent 守护进程、Provider 生命周期管理、Runtime Image/Profile Registry 客户端、设备资源控制、沙箱适配、健康检查、日志摘要、Completion 导出和故障恢复。它们必须复用现有 Activation、fencing、StateBinding、DeviceMemoryPool 和 Completion 契约。
+
+Warp Node Control API 只接受来自 Loom 或经过 Console 策略批准的签名执行契约。浏览器、模型和 Docker CLI 不能成为调用方。最小接口如下：
 
 ```text
 GET  /v1/node
@@ -318,11 +327,24 @@ POST /v1/activations/{activation_id}/drain
 POST /v1/activations/{activation_id}/release
 ```
 
-NodeAgent 是节点唯一写入口。它负责把 Profile、Artifact、Provider、设备和资源合同绑定到 Activation，并将容器 ID、镜像摘要、原生包摘要、设备事实、退出状态和资源结算写入证据。M6 可以使用原生 MLX/Metal/Core ML Provider，Spark 可以使用 CUDA/TensorRT/vLLM/SGLang Provider，接口和安全门保持一致。
+NodeAgent 是节点唯一写入口。它负责把 Profile、Artifact、Provider、设备和资源契约绑定到 Activation，并将容器 ID、镜像摘要、原生包摘要、设备事实、退出状态和资源结算写入证据。M6 可以使用原生 MLX/Metal/Core ML Provider，Spark 可以使用 CUDA/TensorRT/vLLM/SGLang Provider，接口和安全门保持一致。
 
-Warp Profile 不是镜像。镜像或原生运行包是分发制品，Profile 是引用制品、模型、InferPlan、BackendVariant、设备、资源、状态、沙箱和回滚策略的不可变执行合同。Warp Bubble 是已激活的 Profile 实例。
+Warp Profile 不是镜像。镜像或原生运行包是分发制品，Profile 是引用制品、模型、InferPlan、BackendVariant、设备、资源、状态、沙箱和回滚策略的不可变执行契约。Warp Bubble 是已激活的 Profile 实例。
+
+
+## TachyAware 激活接缝
+
+Warp 把 TachyAware 的 `RouteDecision` 当作不可信的候选决定。进入 Activation 前，Warp 必须重新验证 RouteScope 签名、RunEpoch、租约 epoch、fencing token、模型和布局指纹、环境纪元、Provider 能力、数据预算、Completion 引用和 RouteDecision 有效期。任何字段漂移都进入拒绝或 Loom 预先批准的回退。
+
+Warp 是节点侧唯一的执行写入口。它不能接受路由器直接修改资源、扩展权限或发布 Completion。RouteDecision 的 `actual_path_intent` 只表达已批准的本地复用、远端加载、预取后运行、重算或恢复意图，真实路径和完成语义仍由 Data Layer Completion 记录。
+
+NodeAgent 只向 TachyAware 提供带环境纪元、能力版本、租约状态和新鲜度的事实投影。陈旧投影可以影响排序，不能通过 Warp 的安全硬门。
+
+- v0.23（2026-12-19）：增加 TachyAware RouteDecision 的 Activation 二次校验、NodeAgent 事实投影和 Data Layer Completion 边界。
 
 ## 更改记录
+
+- v0.22（2026-12-19）：新增 `/v1/capabilities` 只读 Provider 能力事实，明确执行开关、GPU 生命周期和 NodeAgent 仍处于关闭状态。
 
 - v0.21（2026-12-19）：新增 `runtime-profile.v0.3.json` 的类型化 pattern，推理计划只能使用 `tachy-infer:infer-plan`，后端变体只能使用 `tachy-infer:backend-variant`。
 - v0.19（2026-12-19）：增加 Warp 推理引用语法、摘要、属主和 kind 的执行硬门。
@@ -333,8 +355,8 @@ Warp Profile 不是镜像。镜像或原生运行包是分发制品，Profile �
 - v0.11（2026-12-18）：加入 DeviceMemoryPool 参考切片，固定设备内存租约的容量、租户、fencing 和回收边界。
 - v0.12（2026-12-19）：增加 Warp Node Control API、NodeAgent 服务化边界、Runtime Image/Profile 分层和 M6/Spark Provider 接入路线。
 - v0.13（2026-12-19）：增加 Data Layer `DataPerformanceCommitment` 的 Activation 重验证、Reservation 回退和 Completion 事实边界。
-- v0.16（2026-12-19）：增加 Activation/Quantum 动态运行事实向 Loom 反馈的边界，明确 Warp 提供观测但不取得调度权威，并修正 RuntimeKind、ArtifactRef Schema 与推理合同引用边界。
-- v0.17（2026-12-19）：保留 `runtime-profile.v0.1.json` 为历史兼容合同，新增 `runtime-profile.v0.2.json` 承载 Rust `RuntimeProfile` 对齐和推理引用条件门。
+- v0.16（2026-12-19）：增加 Activation/Quantum 动态运行事实向 Loom 反馈的边界，明确 Warp 提供观测但不取得调度权威，并修正 RuntimeKind、ArtifactRef Schema 与推理契约引用边界。
+- v0.17（2026-12-19）：保留 `runtime-profile.v0.1.json` 为历史兼容契约，新增 `runtime-profile.v0.2.json` 承载 Rust `RuntimeProfile` 对齐和推理引用条件门。
 
 - v0.9（2026-12-18）：加入模型制品部署阶段、M6/Spark Provider 能力证明、`/usr/local/cuda/bin/nvcc` 探测和 Docker/NVIDIA Runtime 适配边界。
 

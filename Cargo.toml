@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/warp-core"]
+members = ["crates/warp-core", "crates/warp-provider"]
 
 [workspace.package]
 edition = "2024"
