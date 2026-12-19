@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/tachyos/warp-runtime/main/schema/runtime-profile.v0.1.json",
+  "title": "Warp Profile v0.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["profile_id", "profile_revision", "runtime_kind", "provider_id", "provider_revision", "artifact_closure", "required_capabilities"],
+  "properties": {
+    "profile_id": {"type": "string", "minLength": 1},
+    "profile_revision": {"type": "string", "minLength": 1},
+    "runtime_kind": {"enum": ["inference", "agent", "tool", "model_instance"]},
+    "provider_id": {"type": "string", "minLength": 1},
+    "provider_revision": {"type": "string", "minLength": 1},
+    "artifact_closure": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["name", "digest"], "properties": {"name": {"type": "string"}, "digest": {"type": "string"}, "signature_ref": {"type": "string"}}}},
+    "required_capabilities": {"type": "array", "items": {"type": "string"}},
+    "state_and_layout_contract": {"type": "object", "additionalProperties": false, "properties": {"layout_fingerprint": {"type": "string"}, "state_schema": {"type": "string"}, "data_layer_contract": {"type": "string"}}},
+    "sandbox_and_egress_policy": {"type": "object", "additionalProperties": false, "properties": {"sandbox_class": {"enum": ["trusted_process", "wasm", "microvm"]}, "network_policy_ref": {"type": "string"}, "filesystem_policy_ref": {"type": "string"}}},
+    "continuation_and_migration_contract": {"type": "object", "additionalProperties": false, "properties": {"continuable": {"type": "boolean"}, "checkpointable": {"type": "boolean"}, "migratable": {"type": "boolean"}, "forkable": {"type": "boolean"}, "cancellable": {"type": "boolean"}}},
+    "observability_schema": {"type": "string"}
+    ,"inference_plan_ref": {"type": "string", "minLength": 1}
+    ,"backend_variant_ref": {"type": "string", "minLength": 1}
+  }
+}

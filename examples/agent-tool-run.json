@@ -1,0 +1,13 @@
+{
+  "envelope_id": "env-agent-tool-demo-001",
+  "kind": "tool_run",
+  "tenant_id": "tenant-demo",
+  "artifact_ref": {"id": "tool/compiler", "revision": "2026-12-15", "digest": "sha256:example-tool"},
+  "profile_ref": {"id": "profile/wasm-tool", "revision": "r2"},
+  "resource_contract": {"cpu_cores": 2, "dram_bytes": 4294967296, "gpu_count": 0, "nvme_bytes_written_budget": 1073741824},
+  "continuation_policy": {"continuable": true, "checkpointable": true, "migratable": true},
+  "security_contract": {"sandbox_class": "wasm", "egress_policy_ref": "egress/none", "capability_grant_ref": "grant/tool-compiler-1"},
+  "quality_contract": {"jct_ms": 30000, "evaluator_ref": "tool/compiler-result-v1"},
+  "recovery_policy": {"on_state_miss": "fail", "on_provider_failure": "retry_if_idempotent"},
+  "created_run_epoch": 11
+}

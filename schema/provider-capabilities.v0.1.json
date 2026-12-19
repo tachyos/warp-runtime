@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/tachyos/warp-runtime/main/schema/provider-capabilities.v0.1.json",
+  "title": "Warp Provider Capabilities v0.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["provider_id", "provider_revision", "capabilities", "supported_layouts", "environment_epoch"],
+  "properties": {
+    "provider_id": {"type": "string", "minLength": 1},
+    "provider_revision": {"type": "string", "minLength": 1},
+    "capabilities": {"type": "object", "additionalProperties": false, "required": ["cancellable", "checkpointable", "continuable", "migratable", "forkable"], "properties": {"cancellable": {"type": "boolean"}, "checkpointable": {"type": "boolean"}, "continuable": {"type": "boolean"}, "migratable": {"type": "boolean"}, "forkable": {"type": "boolean"}, "external_execution": {"type": "boolean"}}},
+    "supported_layouts": {"type": "array", "items": {"type": "string"}},
+    "sandbox_classes": {"type": "array", "items": {"enum": ["trusted_process", "wasm", "microvm"]}},
+    "environment_epoch": {"type": "integer", "minimum": 0}
+  }
+}

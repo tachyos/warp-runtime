@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/tachyos/warp-runtime/main/schema/execution-envelope.v0.1.json",
+  "title": "Warp Bubble Execution Envelope v0.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["envelope_id", "kind", "tenant_id", "artifact_ref", "profile_ref", "resource_contract", "created_run_epoch"],
+  "properties": {
+    "envelope_id": {"type": "string", "minLength": 1},
+    "kind": {"enum": ["model_instance", "inference_run", "agent_run", "tool_run"]},
+    "tenant_id": {"type": "string", "minLength": 1},
+    "artifact_ref": {"$ref": "#/$defs/ref"},
+    "profile_ref": {"$ref": "#/$defs/ref"},
+    "resource_contract": {"$ref": "#/$defs/resource"},
+    "state_refs": {"type": "array", "items": {"$ref": "#/$defs/ref"}},
+    "continuation_policy": {"type": "object", "additionalProperties": false, "properties": {"continuable": {"type": "boolean"}, "checkpointable": {"type": "boolean"}, "migratable": {"type": "boolean"}}},
+    "security_contract": {"type": "object", "additionalProperties": false, "properties": {"sandbox_class": {"enum": ["trusted_process", "wasm", "microvm"]}, "egress_policy_ref": {"type": "string"}, "capability_grant_ref": {"type": "string"}}},
+    "quality_contract": {"type": "object", "additionalProperties": false, "properties": {"ttft_ms": {"type": "number", "minimum": 0}, "tpot_ms": {"type": "number", "minimum": 0}, "jct_ms": {"type": "number", "minimum": 0}, "evaluator_ref": {"type": "string"}}},
+    "recovery_policy": {"type": "object", "additionalProperties": false, "properties": {"on_state_miss": {"enum": ["recompute", "degrade", "fail"]}, "on_provider_failure": {"enum": ["retry_if_idempotent", "resume", "fail"]}}},
+    "created_run_epoch": {"type": "integer", "minimum": 0}
+  },
+  "$defs": {
+    "ref": {"type": "object", "additionalProperties": false, "required": ["id", "revision"], "properties": {"id": {"type": "string", "minLength": 1}, "revision": {"type": "string", "minLength": 1}, "digest": {"type": "string"}}},
+    "resource": {"type": "object", "additionalProperties": false, "required": ["cpu_cores", "dram_bytes"], "properties": {"cpu_cores": {"type": "number", "minimum": 0}, "dram_bytes": {"type": "integer", "minimum": 0}, "gpu_count": {"type": "integer", "minimum": 0}, "hbm_bytes": {"type": "integer", "minimum": 0}, "nvme_bytes_written_budget": {"type": "integer", "minimum": 0}, "topology_constraints": {"type": "array", "items": {"type": "string"}}}}
+  }
+}

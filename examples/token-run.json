@@ -1,0 +1,14 @@
+{
+  "envelope_id": "env-token-demo-001",
+  "kind": "inference_run",
+  "tenant_id": "tenant-demo",
+  "artifact_ref": {"id": "model/aurora-32b", "revision": "weights-2026-12-01", "digest": "sha256:example"},
+  "profile_ref": {"id": "profile/vllm-prefill-decode", "revision": "r1"},
+  "resource_contract": {"cpu_cores": 8, "dram_bytes": 34359738368, "gpu_count": 1, "hbm_bytes": 85899345920, "topology_constraints": ["same_numa_as_nic"]},
+  "state_refs": [{"id": "kv/session-42", "revision": "v7", "digest": "sha256:kv-example"}],
+  "continuation_policy": {"continuable": true, "checkpointable": true, "migratable": false},
+  "security_contract": {"sandbox_class": "trusted_process", "egress_policy_ref": "egress/model-only", "capability_grant_ref": "grant/inference-42"},
+  "quality_contract": {"ttft_ms": 800, "tpot_ms": 45, "evaluator_ref": "quality/chat-v1"},
+  "recovery_policy": {"on_state_miss": "recompute", "on_provider_failure": "resume"},
+  "created_run_epoch": 3
+}
