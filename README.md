@@ -69,6 +69,12 @@ rustfmt --edition 2024 crates/warp-core/src/lib.rs
 cargo test
 ```
 
+## 开源策略与许可
+
+本仓库依据 Apache License 2.0 开源，完整条款见 `LICENSE`。
+
+我们保留调整、修改开源策略和许可条款的权利。调整后的策略和条款适用于其公布后的版本；既有版本仍以发布时附带的许可条款为准。
+
 ## 更改记录
 
 - v0.9（2026-12-18）：加入模型制品部署、M6/Spark Provider 能力快照、CUDA 绝对路径探测和 Docker/NVIDIA Runtime 适配器设计。
