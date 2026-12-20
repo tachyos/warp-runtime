@@ -1,18 +1,17 @@
 # Warp Runtime 架构设计
 
+> 文内版本 **v0.24**（2026-12-20）。
+> 文档定位：AI 工厂执行容器与节点运行时的设计基线。本文只描述 Warp 的职责，不替代 Tachy 数据层标准或 Loom 调度器设计。
+
 ## Console CLI 与联合预检
 
 Warp 向 Console 提供 Provider 和执行能力事实。能力摘要必须明确区分 Profile 验证、租户绑定、环境纪元、Completion fencing 等已经有参考切片的安全边界，以及真实 GPU 生命周期、NodeAgent、Provider SDK、沙箱和跨节点迁移仍未接入的部分。`tachyctl` 不直接连接 Warp Provider，Console 的联合预检只消费带版本和来源的摘要。
 
 Warp 的能力事实不能授予执行权限。真正的 Activation 必须继续经过 Loom 命令、Warp 本地硬约束、资源租约、fencing 和 Completion。任何能力缺失或环境纪元漂移都应进入拒绝或安全回退，不能为了性能比较而降级为“可用”。
 
-> 文内版本 **v0.23**（2026-12-19）。
-> 文档定位：AI 工厂执行容器与节点运行时的设计基线。本文只描述 Warp 的职责，不替代 Tachy 数据层标准或 Loom 调度器设计。
-
 ## 0. 命名与对象关系
 
 v0.3 Runtime Profile Schema 与 `warp-core::RuntimeProfile` 保持字段级一致，包含 `RequiredCapabilitiesContract`、`layout_fingerprint` 和 `environment_epoch`，并固定 `infer-plan` 与 `backend-variant` 的属主和 kind。v0.1 Schema 保留为历史兼容读取格式，v0.2 仅用于过渡读取，新发布的执行契约必须使用 v0.3。
-
 
 ## Tachy 生态核心原则
 
@@ -128,7 +127,7 @@ Provider 能力至少包括 `cancellable`、`checkpointable`、`continuable`、`
 
 ### 2.3 RuntimeActivation
 
-RuntimeActivation 是一次 Run 在某个 Provider 上的实际实例。一个 Run 可以依次拥有多个 Activation。`starting`、`active` 和 `stopping` 仍占用相应容量，只有 `released` 或结算终态才释放预算。
+RuntimeActivation 是一次 Run 在某个 Provider 上的实际实例。一个 Run 可以依次拥有多个 Activation。`starting`、`active` 和 `stopping` 仍占用相应容量，释放需有设备清理和结算证据。取消或租约到期仅停止使用权，不等于容量已经可用。
 
 ```text
 RuntimeActivation {
@@ -221,7 +220,7 @@ Warp 的 `InferenceProvider` 通过 TachyInfer Adapter Registry 接入 vLLM、SG
 
 Spark 上的 TensorRT-LLM、vLLM、SGLang 和 DeepSpeed-FastGen 必须共享同一套 ArtifactManifest、ProviderCapabilities、资源契约和正确性测试。TGI 适配器保留兼容与迁移用途。M6 走 Metal、MLX 或 Core ML Provider，不把 CUDA 运行时假定为跨设备通用能力。
 
-## 4.1 Web 控制台边界
+### 4.2 Web 控制台边界
 
 Web 控制台属于 Loom 的控制和监督面。Warp 不向浏览器、模型 Worker 或普通运维脚本暴露可以绕过 `RuntimeActivation`、`ExecutionQuantum`、租约和 fencing 的直接执行接口。
 
@@ -248,7 +247,7 @@ Warp 根据工具风险选择隔离等级
 | 可信模型引擎 | 独立进程或设备资源分区 | 制品只读、显存配额、租户缓存命名空间 |
 | 受信工具 | 受限进程或 Wasm 组件 | WASI 能力、文件白名单、无默认网络 |
 | 不可信代码 | Firecracker 等微型虚拟机 | 独立内核、最小设备、显式出口和短期凭据 |
-| 高影响外部操作 | 微型虚拟机加策略执行点 | 人工确认、双重授权或外部回执 |
+| 高影响外部操作 | 微型虚拟机加策略执行点 | 两位独立人类批准、调用前验权和外部回执核对 |
 
 Wasm 适合低延迟和可复现的纯工具。微型虚拟机适合更强隔离，但仍要治理共享硬件的侧信道、供应链、出口和授权滥用。沙箱阻止进程越界，不能替代工具策略、能力最小化和提示注入防护。
 
@@ -331,18 +330,34 @@ NodeAgent 是节点唯一写入口。它负责把 Profile、Artifact、Provider�
 
 Warp Profile 不是镜像。镜像或原生运行包是分发制品，Profile 是引用制品、模型、InferPlan、BackendVariant、设备、资源、状态、沙箱和回滚策略的不可变执行契约。Warp Bubble 是已激活的 Profile 实例。
 
-
 ## TachyAware 激活接缝
 
 Warp 把 TachyAware 的 `RouteDecision` 当作不可信的候选决定。进入 Activation 前，Warp 必须重新验证 RouteScope 签名、RunEpoch、租约 epoch、fencing token、模型和布局指纹、环境纪元、Provider 能力、数据预算、Completion 引用和 RouteDecision 有效期。任何字段漂移都进入拒绝或 Loom 预先批准的回退。
 
 Warp 是节点侧唯一的执行写入口。它不能接受路由器直接修改资源、扩展权限或发布 Completion。RouteDecision 的 `actual_path_intent` 只表达已批准的本地复用、远端加载、预取后运行、重算或恢复意图，真实路径和完成语义仍由 Data Layer Completion 记录。
 
-NodeAgent 只向 TachyAware 提供带环境纪元、能力版本、租约状态和新鲜度的事实投影。陈旧投影可以影响排序，不能通过 Warp 的安全硬门。
+NodeAgent 只向 TachyAware 提供带环境纪元、能力版本、租约状态和新鲜度的事实投影。过期的权威事实直接失效。只有仍获授权的候选可按性能样本的新鲜度降权。
 
-- v0.23（2026-12-19）：增加 TachyAware RouteDecision 的 Activation 二次校验、NodeAgent 事实投影和 Data Layer Completion 边界。
+## 10. 分域执行和发布
+
+D-E36、D-E37 在节点上有四个执行点，均使用已认证的本地快照和资源所有权记录。接口设计见[开发计划](DEV_PLAN.md)和[安全设计](SECURITY.md)。
+
+| 边界 | 需要交叉核对的事实 | 失败处置 |
+|---|---|---|
+| 准备激活 | 服务端委托、签发范围、请求和端点的租户、项目、隔离域、用途、版本、预算、隔离能力、运行与环境纪元。解析两条推理引用及 InferPlan 内的正确性契约 | 不信任请求回显。缺域、错域、策略撤销、证据过期或能力不足，拒绝激活，禁止静默降低隔离 |
+| 状态绑定 | 当次需求、对象修订、布局、分片、连续前缀、数据租约与 fencing、TransferBinding、缓冲及注册代次、消费者同步 | 已驻留也要证明身份和可见性。仅在计划允许时消费完整验证的区间，缺口由获准路径补齐，旧成功不得顶替新尝试 |
+| Prefill 交接与输出 | 绑定 Prefill 尝试的有效回执，核实全部必需层与分片，核对当前 Activation、Quantum、运行纪元、策略和有效期。按契约验证草稿或整段结果 | 拒绝、取消、超时、同步未完成不得启动 Decode。待验输出独立缓冲，不进流、精确 KV 或工具。撤权后不再发布 |
+| 停用与重用 | 先围栏新访问，排空已提交设备工作和传输，确认在飞引用归零，撤销映射及注册，按域清理或销毁，确认后递增代次并交还 | 到期、超时、失联或旧代回执不能释放新资源。清理证明缺失时隔离池并上报，继续占用容量直至核销 |
+
+对同一完成引用，仅允许内容、状态、后端、绑定及尝试完全相同的重放。Warp 保存执行回执和对数据层 Completion 的引用。Loom 负责业务提交。节点不能签发数据授权、修改原始完成记录或从执行成功推断任务质量。
+
+路由有效期是激活上限之一。激活后使用当前阶段的能力与租约，在交接、续期和输出前本地复核。按批读取不可变策略快照，发布前核对撤销代次。跨时钟域扣除不确定性，不能由已过期的路由决定重新激活。
 
 ## 更改记录
+
+- v0.24（2026-12-20）：补充分域激活、Prefill 交接、分阶段输出与设备回收证据，明确租约到期的处置。
+
+- v0.23（2026-12-19）：增加 TachyAware RouteDecision 的 Activation 二次校验、NodeAgent 事实投影和 Data Layer Completion 边界。
 
 - v0.22（2026-12-19）：新增 `/v1/capabilities` 只读 Provider 能力事实，明确执行开关、GPU 生命周期和 NodeAgent 仍处于关闭状态。
 
