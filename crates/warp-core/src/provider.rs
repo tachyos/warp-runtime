@@ -5,7 +5,8 @@ use crate::{
     RoutedActivationRequest, RuntimeActivation, StateBinding, WarpError,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NodeFacts {
@@ -111,7 +112,11 @@ impl MockInferenceProvider {
 #[derive(Debug, Clone)]
 pub struct NodeAgent {
     pub facts: NodeFacts,
-    pub activations: HashMap<String, RuntimeActivation>,
+    activations: HashMap<String, RuntimeActivation>,
+    // All entry points on one agent (including clones) share the activation
+    // namespace. This registry grants no access to the execution itself.
+    // A newly constructed agent still requires external restart fencing.
+    claimed_ids: Arc<Mutex<HashSet<String>>>,
 }
 
 impl NodeAgent {
@@ -123,6 +128,7 @@ impl NodeAgent {
                 provider_ids: Vec::new(),
             },
             activations: HashMap::new(),
+            claimed_ids: Arc::default(),
         }
     }
 
@@ -141,6 +147,16 @@ impl NodeAgent {
         provider: &MockInferenceProvider,
         now_ms: u64,
     ) -> Result<(), ProviderError> {
+        if route.authorization_scope_digest.is_some() {
+            return Err(WarpError::PermissionDenied.into());
+        }
+        if required
+            .layout
+            .as_ref()
+            .is_some_and(|layout| layout != &route.layout_fingerprint)
+        {
+            return Err(WarpError::BindingUnavailable.into());
+        }
         route.validate_at(
             &identity,
             &provider.provider_id,
@@ -158,10 +174,19 @@ impl NodeAgent {
         required: &RequiredCapabilities,
         provider: &MockInferenceProvider,
     ) -> Result<(), ProviderError> {
-        let provider_id = provider_id.into();
-        if self.activations.contains_key(&identity.activation_id) {
-            return Err(ProviderError::AlreadyStarted);
-        }
+        let activation = self.claim_activation(identity, provider_id.into(), required, provider)?;
+        self.activations
+            .insert(activation.identity.activation_id.clone(), activation);
+        Ok(())
+    }
+
+    pub(crate) fn claim_activation(
+        &self,
+        identity: ActivationIdentity,
+        provider_id: String,
+        required: &RequiredCapabilities,
+        provider: &MockInferenceProvider,
+    ) -> Result<RuntimeActivation, ProviderError> {
         if provider.provider_id != provider_id || !self.facts.provider_ids.contains(&provider_id) {
             return Err(ProviderError::Warp(WarpError::CapabilityMissing(
                 provider_id,
@@ -179,9 +204,18 @@ impl NodeAgent {
         activation.transition(ActivationState::Validating)?;
         activation.transition(ActivationState::Starting)?;
         activation.transition(ActivationState::Active)?;
-        self.activations
-            .insert(activation.identity.activation_id.clone(), activation);
-        Ok(())
+        // Validate and prepare privately, then claim exactly once before
+        // exposing an active handle. No provider work occurs under this lock.
+        let id = activation.identity.activation_id.clone();
+        if !self
+            .claimed_ids
+            .lock()
+            .map_err(|_| ProviderError::NotActive)?
+            .insert(id)
+        {
+            return Err(ProviderError::AlreadyStarted);
+        }
+        Ok(activation)
     }
 
     pub fn activation(&self, activation_id: &str) -> Option<&RuntimeActivation> {
@@ -199,6 +233,9 @@ impl NodeAgent {
             .activations
             .get(activation_id)
             .ok_or(ProviderError::UnknownActivation)?;
+        if tenant_id != activation.identity.tenant_id {
+            return Err(WarpError::PermissionDenied.into());
+        }
         binding.validate_for(tenant_id, expected_layout, activation.identity.run_epoch)?;
         Ok(())
     }
@@ -222,6 +259,9 @@ mod tests {
 
     fn routed_request() -> RoutedActivationRequest {
         RoutedActivationRequest {
+            authorization_scope_digest: None,
+            inference_plan_ref: None,
+            backend_variant_ref: None,
             decision_id: "decision-1".into(),
             scope_id: "scope-1".into(),
             namespace_digest: "sha256:namespace".into(),
@@ -233,8 +273,8 @@ mod tests {
             environment_epoch_ref: "env-3".into(),
             environment_epoch: 3,
             lease_epoch: 7,
-            fencing_token_digest: "digest:f-1".into(),
-            activation_fencing_digest: "digest:f-1".into(),
+            fencing_token_digest: crate::fencing_digest("f-1").unwrap(),
+            activation_fencing_digest: crate::fencing_digest("f-1").unwrap(),
             provider_revision: "mock-v1".into(),
             layout_fingerprint: "paged-kv-v1".into(),
             expires_at_ms: 1_000,
@@ -460,5 +500,33 @@ mod tests {
             node.bind_state("a-1", &binding, "tenant-b", None),
             Err(ProviderError::Warp(WarpError::PermissionDenied))
         ));
+    }
+
+    #[test]
+    fn state_owner_and_caller_cannot_replace_activation_tenant() {
+        let mut node = NodeAgent::new("node-a", 3);
+        let provider = MockInferenceProvider::new("infer", 3);
+        node.register_provider("infer");
+        node.start_activation(
+            identity(),
+            "infer",
+            &RequiredCapabilities::default(),
+            &provider,
+        )
+        .unwrap();
+        let binding = StateBinding {
+            state: StateRef {
+                id: "s".into(),
+                revision: "r1".into(),
+                layout_fingerprint: None,
+                tenant_id: "tenant-b".into(),
+            },
+            result: BindingResult::Complete,
+            bound_epoch: 1,
+        };
+        assert_eq!(
+            node.bind_state("a-1", &binding, "tenant-b", None),
+            Err(ProviderError::Warp(WarpError::PermissionDenied))
+        );
     }
 }

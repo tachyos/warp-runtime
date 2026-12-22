@@ -5,6 +5,12 @@
 //! backend may attach an opaque allocation internally, but that handle must
 //! never enter a Warp capsule, schedule decision, or Console payload.
 
+// The single-domain simulator below intentionally has no conversion to or
+// from a scoped pool. Its clone, release and expiry paths cannot operate on
+// scoped allocations or on an alias of their accounting state.
+mod scoped;
+pub use scoped::*;
+
 use crate::{ActivationIdentity, FencedWrite, WarpError};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -91,6 +97,9 @@ impl DeviceMemoryPool {
         now_ms: u64,
         ttl_ms: u64,
     ) -> Result<MemoryLease, MemoryError> {
+        if tenant_id != identity.tenant_id || !tachy_contract_ref::valid_identifier(tenant_id) {
+            return Err(MemoryError::TenantMismatch);
+        }
         if bytes == 0 {
             return Err(MemoryError::InvalidSize);
         }
@@ -229,6 +238,12 @@ mod tests {
     #[test]
     fn stale_or_cross_tenant_release_cannot_reclaim_memory() {
         let mut pool = DeviceMemoryPool::new("cuda-0", 512, 3);
+        assert_eq!(
+            pool.lease(&identity(), "tenant-b", "mem-1", 128, 10, 100),
+            Err(MemoryError::TenantMismatch)
+        );
+        assert_eq!(pool.free_bytes(), 512);
+        assert!(pool.get_lease("mem-1").is_none());
         pool.lease(&identity(), "tenant-a", "mem-1", 128, 10, 100)
             .unwrap();
         assert_eq!(

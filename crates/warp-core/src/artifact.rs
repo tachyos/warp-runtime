@@ -152,11 +152,13 @@ pub fn validate_inference_contract_refs(
     plan: &str,
     variant: &str,
 ) -> Result<(), VerificationError> {
-    if tachy_contract_ref::ContractRef::parse_typed(plan, "tachy-infer", "infer-plan").is_err()
-        || tachy_contract_ref::ContractRef::parse_typed(
+    if tachy_contract_ref::ContractRef::parse_versioned(plan, "tachy-infer", "infer-plan", "v1")
+        .is_err()
+        || tachy_contract_ref::ContractRef::parse_versioned(
             variant,
             "tachy-infer",
             "backend-variant",
+            "v1",
         )
         .is_err()
     {
@@ -193,7 +195,8 @@ impl WarpCapsule {
         if self.run_id != identity.run_id || self.run_epoch != identity.run_epoch {
             return Err(VerificationError::EnvironmentMismatch);
         }
-        if self.tenant_id != tenant_id
+        if self.tenant_id != identity.tenant_id
+            || self.tenant_id != tenant_id
             || self.profile_id != profile_id
             || self.profile_revision != profile_revision
             || self.signature_ref.is_empty()
@@ -338,6 +341,15 @@ mod tests {
         assert!(
             capsule
                 .validate_for(&identity, "tenant-a", "profile", "p1", 100)
+                .is_err()
+        );
+        let other = ActivationIdentity {
+            tenant_id: "tenant-b".into(),
+            ..identity.clone()
+        };
+        assert!(
+            capsule
+                .validate_for(&other, "tenant-a", "profile", "p1", 10)
                 .is_err()
         );
         let mut old = identity;

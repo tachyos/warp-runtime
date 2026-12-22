@@ -4,8 +4,17 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+verified-inference = ["dep:tachy-infer-contracts"]
+
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
 tachy-contract-ref = { path = "../../../tachy-common/rs/contract-ref" }
+tachy-infer-contracts = { path = "../../../tachy-infer/crates/tachy-infer-contracts", optional = true }
+
 [dev-dependencies]
 serde_json = "1.0"
+
+[[test]]
+name = "verified_execution"
+required-features = ["verified-inference"]

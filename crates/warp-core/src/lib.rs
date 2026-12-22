@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 pub mod artifact;
+pub mod execution;
 pub mod facts;
 pub use artifact::{
     ArtifactRef, ArtifactVerifier, RequiredCapabilitiesContract, RuntimeKind, RuntimeProfile,
@@ -147,6 +148,12 @@ pub struct ActivationIdentity {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoutedActivationRequest {
+    #[serde(default)]
+    pub authorization_scope_digest: Option<String>,
+    #[serde(default)]
+    pub inference_plan_ref: Option<String>,
+    #[serde(default)]
+    pub backend_variant_ref: Option<String>,
     pub decision_id: String,
     pub scope_id: String,
     pub namespace_digest: String,
@@ -168,6 +175,15 @@ pub struct RoutedActivationRequest {
     pub expires_at_ms: u64,
 }
 
+/// Local activation check. Only the digest may leave the node boundary.
+pub fn fencing_digest(token: &str) -> Result<String, WarpError> {
+    if !tachy_contract_ref::valid_identifier(token) {
+        return Err(WarpError::FencingMismatch);
+    }
+    tachy_contract_ref::canonical_digest("warp/fencing/v1", &[token.as_bytes()])
+        .map_err(|_| WarpError::FencingMismatch)
+}
+
 impl RoutedActivationRequest {
     pub fn validate_at(
         &self,
@@ -177,7 +193,10 @@ impl RoutedActivationRequest {
         provider: &ProviderCapabilities,
         now_ms: u64,
     ) -> Result<(), WarpError> {
-        if self.decision_id.is_empty()
+        if identity.activation_id.is_empty()
+            || identity.attempt == 0
+            || identity.run_id.is_empty()
+            || self.decision_id.is_empty()
             || self.scope_id.is_empty()
             || self.namespace_digest.is_empty()
             || self.policy_revision.is_empty()
@@ -189,7 +208,7 @@ impl RoutedActivationRequest {
         if now_ms >= self.expires_at_ms {
             return Err(WarpError::RouteDecisionExpired);
         }
-        if self.selected_endpoint != provider_id {
+        if self.selected_endpoint != provider_id || provider.provider_id != provider_id {
             return Err(WarpError::RouteDecisionMismatch("selected_endpoint".into()));
         }
         if self.tenant_id != identity.tenant_id
@@ -216,11 +235,12 @@ impl RoutedActivationRequest {
         if self.lease_epoch == 0
             || self.fencing_token_digest.is_empty()
             || self.fencing_token_digest != self.activation_fencing_digest
-            || self.fencing_token_digest != format!("digest:{}", identity.fencing_token)
+            || self.fencing_token_digest != fencing_digest(&identity.fencing_token)?
         {
             return Err(WarpError::LeaseEpochMismatch);
         }
-        if self.provider_revision != provider.provider_revision {
+        if self.provider_revision.is_empty() || self.provider_revision != provider.provider_revision
+        {
             return Err(WarpError::ProviderRevisionMismatch);
         }
         if self.layout_fingerprint.is_empty()
