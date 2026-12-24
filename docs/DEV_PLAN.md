@@ -1,12 +1,12 @@
 # Warp 分域执行与资源回收开发计划
 
-> 文内版本 **v0.3**（2026-12-22）。
+> 文内版本 **v0.8**（2026-12-24）。
 
 **数据安全和性能两手都要抓，两手都要硬，数据安全和性能在我们的生态系统中永远都是第一位重要的。**
 
 按生态纪律 D-E38，数据安全与计算正确性是计算的基本前提。Tachy 相对同类系统的竞争优势，只能由同等约束下可复现的端到端性能和计算效率净收益证明。
 
-本计划承接 [生态备忘录](https://github.com/tachyos/tachy-ecosystem/blob/main/docs/memo/INFERENCE_CORRECTNESS_AND_TENANCY/INFERENCE_CORRECTNESS_AND_TENANCY_MEMO.md)和[联合计划](https://github.com/tachyos/tachy-ecosystem/blob/main/docs/memo/AI_FACTORY_RUNTIME_ORCHESTRATION/JOINT_DEVELOPMENT_PLAN.md) 的 A 线，补充[节点架构](ARCHITECTURE.md)。已有参考切片不作设备级证明。各项在证据齐全前均标待验。
+本计划承接 [生态备忘录](https://github.com/tachyos/tachy-ecosystem/blob/main/docs/memo/20261220_001_INFERENCE_CORRECTNESS_AND_TENANCY/INFERENCE_CORRECTNESS_AND_TENANCY_MEMO.md)和[联合计划](https://github.com/tachyos/tachy-ecosystem/blob/main/docs/memo/20261216_001_AI_FACTORY_RUNTIME_ORCHESTRATION/JOINT_DEVELOPMENT_PLAN.md) 的 A 线，补充[节点架构](ARCHITECTURE.md)。已有参考切片不作设备级证明。各项在证据齐全前均标待验。
 
 | 工作项 | 改造入口与联合依赖 | 必须通过的反例 |
 |---|---|---|
@@ -29,13 +29,48 @@
 3. **WR4 再接真实设备。** 在 `memory.rs` 记录引擎内归还与物理分区释放的证据差异。交替注入异步复制、读者未退出、注销失败和重启。对未核销项保持占账。按设备报告同步、可见、隔离与再次分配的实际证明。
 4. **WR5。** 与 Loom 核对部署预热和按阶段激活分别花了多久，附带按组的末个成员延迟、失去一员后的停发时间和旧占用尾部。合成时序单列。
 
+## Token 工厂优先交付与测试
+
+按[核算输入](https://github.com/tachyos/tachy-ecosystem/blob/main/docs/TOKEN_FACTORY_ACCOUNTING.md)先交执行事实，推迟 Agent 专用扩展，继续回归工具未知结果与隔离。已有本机对象是扩展起点，真实设备读数仍待独立验证。
+
+- **C43，WR1–3。** 关联 `crates/warp-core/src/member.rs` 的原组租约、`execution/assignment.rs` 的发布范围与 Infer 验证。TF-04、06 比较冷读、已复制未消费和精确复用。只改销售计费档不能产生新的执行事件。
+- **C44–C45，WR2–4。** 让两个项目共享一批计算。中途取消其中一个，关闭一成员，再重复回放旧清理。TF-03、05、10 查两次尝试、单次提交、真实消耗和归还范围。缺最后读者不得提前释放。心跳断开不证明设备空闲。
+- **C47，WR5。** 先把电量计数器重置、采样间断和进程重启缩减成合成反例，再在各获准平台核对设备与整机计量。单列采集开销。TF-12 停掉经济排序后，已有租约、清理责任与唯一结果保持不变。
+
+## 先准备消费设备，再核对使用（D-E42）
+
+按[架构 §6.3](ARCHITECTURE.md)在 Console C43、C44 的同一请求上分别演练下列路径。
+
+- **WR1–3，CELL-05。** 按 Infer 指定的消费位置核验同代成员、合法通路、目标内存、增量容量及注册。对比可独立接收和与解码共用一个槽的计划。共槽忙时不能写，独立暂存可先接收但不得提前消费。报告真实可用时间和原因。
+- **WR2–4，CELL-07。** 标记发送完成、目标写入、必要重排、设备同步、实际读与排空。逐项注入最后分片未同步、同址重注册、取消后晚到和共享读者仍在。拒绝错误开算或释放，按原尝试核销，C44 能定位受影响成员和仍占资源。
+- **WR5，C45–C47。** 保留引擎组批权，按同一流量分别核算预留闲置、辅助缓冲峰值、交接干扰与清理时长。先演练关闭预留和回到获准路径，再在授权设备查证。Host 观测不作设备结论。
+
+## 六台物理主机的执行条件
+
+[主机采集说明](../tools/HOST_OBSERVATION.txt)覆盖 Linux 内存、GPU 驱动报告、已完成的共享池统计和明确指定的单网口增量。主机兼任 DRAM 缓存时仍只占一个物理身份。未检测到的卡、未提供的温度、旧版未报告的 I/O 失败均留空。网口流量含其他业务，池使用量不推断单个前缀位置。采集进程不写设备、不向请求热路径添加钩子。
+
+实机先对照卡号、CPU 锁页余量、GPU 中转显存、nodev 预算、NUMA 和网卡亲和、每分片会话上限。按部署提交核对实际调度进程位置与最后读者完成条件，再提供有期限的可消费证据。Console 从“计算节点”“加速器资源”“存储与网络”和“Data Layer”分别查看。观测、健康、预算和真实租约分开。未核验项不形成就绪。
+
+本机已通过四个前台监督进程与 CPU 替身核对启动、失联、整组拒绝、重启隔离和显式核销。已用独立拓扑与主机容量复核预算。接收回执核对原绑定及最后读者，并按同一登记累计未释放预留，缺少释放或同毫秒顺序不明时保守保留。
+
+下一轮在 Linux 核对已批准的 CPU、NUMA、巨页、GPU 和 RNIC 映射。与独立的 nodev 拥有者对齐进程纪元，再验模型加载峰值、卡间和跨机到达、真实设备可见、取消及迟到。进程终止不能充当设备归还。入口和字段见[计算管理交接](../../tachy-ecosystem/tests/integration/compute-cell/observations.txt)。
+
 ## 性能验收与交付边界
 
 WR5 沿用 CT5 的前置条件。按[验证计划 D](VALIDATION.md)拆开固定动作的交接测试和允许重新派发的系统测试。受保护租户的尾时延或单位合格产出的代价未达预先约定门限时，停用相应的可选优化，保留验证、排空和结算。可供复验的材料包括脱敏阶段轨迹、后端与驱动版本、原生配置、清理回执、失败和未测项。
 
 ## 更改记录
 
+- v0.8（2026-12-24）　登记四机前台代理、物理预算、原登记释放和重试峰值的本机结果。
+- v0.7（2026-12-23）　引入双角色主机、共享池和明确网口的旁路观测，列出到场核验。
+- v0.6（2026-12-23）　依 D-E42 对照独立接收与共槽，先核设备可见和最后读者，再测交接净收益。
+- v0.5（2026-12-23）　更新工厂联合计划以及推理正确性与租户治理的链接。
+- v0.4（2026-12-22）　安排 WR1–5 的四机执行、八节点故障、计量重置和原租约回收反例。
 - v0.3（2026-12-22）　为整组准备、双请求取消和真实设备回收增加可重放的节点工作项。
 - v0.2（2026-12-20）：补充 D-E38 下 WR5 的同窗比较和回收证据。
 
 - v0.1（2026-12-20）：建立激活、交接、输出、资源回收与分设备验证计划。
+
+## 跨组件消息标准 v1
+
+本仓的 NodeAgent 和资源预算消息遵循生态的 [MESSAGE_PROTOCOL_V1](https://github.com/tachyos/tachy-ecosystem/blob/main/docs/memo/20261223_003_RTX_6000D_TOKEN_FACTORY/MESSAGE_PROTOCOL_V1.md)。每条 readiness 事实携带 scope、cluster、domain、subject、source.kind、source_revision、generation、observed_at_ms 和 expires_at_ms。节点、进程、GPU、nodev、接收及释放事实必须绑定同一代次和来源修订。过期、错代、错来源或未确认释放都不能形成可用资源，未知状态保留统一 reason code。

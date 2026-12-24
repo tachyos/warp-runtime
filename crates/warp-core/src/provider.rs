@@ -1,4 +1,7 @@
 //! In-memory Node Agent and Provider Mock for M1 local integration.
+pub mod budget;
+pub mod supervision;
+pub mod topology;
 
 use crate::{
     ActivationIdentity, ActivationState, FencedWrite, ProviderCapabilities, RequiredCapabilities,

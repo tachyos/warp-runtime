@@ -1,0 +1,55 @@
+Warp 主机与池统计接入　2026-12-23
+
+现场的 Linux 计算主机和 KVBox 分别采集。Python 3.9+，标准库，无监听端口。
+默认不运行。只用公开代号，目录由现场管理员维护，禁止把采集命令作为网页可提交的动作。
+先核实物理主机与公开代号的一一对应，校时，然后进入工作区父目录。
+将以下变量替换为当前清单中的值，OUT 为已有的本地私有观测目录。
+
+  python3 -IB warp-runtime/tools/observe_host.py --cluster "$CLUSTER" --domain "$DOMAIN" \
+    --generation "$GEN" --node "$NODE" --role "$ROLE" --host --watch 15 \
+    --output "$OUT/host.$NODE.json"
+
+  ROLE 为 nodev 或 kvbox。Ctrl+C 停止。去掉 --watch 15 可单次采集。
+  读取 /proc/meminfo 的物理 MemTotal / MemAvailable，按 KiB 转字节。请在宿主机上执行。
+  nodev 另查询 nvidia-smi 的 index、name、显存 MiB、GPU 利用率与温度。
+  不读进程、UUID、用户、端点或调用内容。单次缺内存或 GPU 时仍发布未知字段，退出 2。
+  身份由操作员指定。型号与卡号有差异时，检查驱动、容器可见性和整卡规划。
+  这一步不能核验设备租约、模型就绪、内存可分配量、nodev 池或共享域资格。
+
+  python3 -IB warp-runtime/tools/observe_host.py --cluster "$CLUSTER" --domain "$DOMAIN" \
+    --generation "$GEN" --node "$NODE" --role "$ROLE" --stats "$STATS_FILE" \
+    --observed-at-ms "$CAPTURE_MS" --output "$OUT/pool.$NODE.json"
+
+  输入为已授权、已成功完成的 mk2_sidecar stats 单次标准输出。CAPTURE_MS 取本次采集开始的
+  Unix 毫秒时间。只能用于绑定的同一节点，拒绝过期后改写新时间。此工具不会连接数据服务。
+  按 TachyKV 68dddbf4 的 src/mk2/mk2_kv.c 与 mk2_sidecar.c 核对 v13/v14 步长 137/141、
+  分片序号、槽位上界、SUM 一致性和 v14 首片全局 I/O 失败标志。io_failures 在旧版保留空值。
+  不读取日志中的端点、尾部跟踪和权限信息。仅投影计数，输入限 1 MiB。
+  分片计数可回绕。容量单位为槽，池命中不是业务前缀命中。nodev 要求 ndev=0 且有活动池，
+  驱逐或重启可丢失状态。KVBox 观测到设备也无法证明具体数据已经持久化。
+  确认采集版本可用之后再按现场控制规程取数。勿由 UI 自动探测 RDMA 端点。
+
+输出使用同目录私有临时文件并原子替换指定的专用目标文件。部署时经已有可信通道原子替换
+Console 的同名文件。不要上传原始 STATS。缺失或无效时请移走对应旧文件，Console 最迟在
+原采集满 60 秒后的下一次检查撤销观测。代次不一致立即拒收。生产身份和传输认证须另行接通。
+工具只供观测与核对，不能驱动 Loom 分配或允许外部缓存命中。
+
+本机复跑
+  python3 -IB warp-runtime/tools/test_observe_host.py
+  不需要 GPU，不启动服务。覆盖模拟 nvidia-smi、DRAM、双分片、版本和拒绝路径。
+
+可选的单网卡收发统计
+
+  python3 -IB warp-runtime/tools/observe_link.py --cluster "$CLUSTER" --domain "$DOMAIN" \
+    --generation "$GEN" --node "$NODE" --role "$ROLE" --interface "$INTERFACE" \
+    --interval 5 --watch --output "$OUT/link.$NODE.json"
+
+  INTERFACE 由已授权操作员在目标 Linux 主机明确指定一张网卡。仅读取该设备的
+  /sys/class/net 已有计数，不枚举设备、不发送探测报文。网口名称与系统索引保留在主机。
+  观察同一对象两次，按单调钟计算区间，再用末次墙钟对齐。变更速率、状态、索引或计数倒退
+  时输出无速率的错误记录。状态未知、设备不报速率均保留为 null。这里记录主机接口总收发，
+  包含其他负载，不能当作 RDMA、模型或 KV 会话的专属吞吐。采样间硬件重置若未引起计数倒退，
+  无法仅凭差量检测。更换设备应同步更新清单代次。
+  不指定 --output 时每行一份脱敏结果。已有可信传输通道可将标准输出交给管理机
+  cluster.py receive --cluster cluster.json --observations obs --link "$NODE"。
+  复跑 python3 -IB warp-runtime/tools/test_observe_link.py。

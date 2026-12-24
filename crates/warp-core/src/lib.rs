@@ -13,6 +13,7 @@ use std::fmt;
 pub mod artifact;
 pub mod execution;
 pub mod facts;
+pub mod member;
 pub use artifact::{
     ArtifactRef, ArtifactVerifier, RequiredCapabilitiesContract, RuntimeKind, RuntimeProfile,
     VerificationError, WarpCapsule,
@@ -25,7 +26,9 @@ pub use facts::{
 pub use tool::{MockToolProvider, ToolMode};
 
 pub mod provider;
+pub mod readiness;
 pub use provider::{InvokeReceipt, MockInferenceProvider, NodeAgent, NodeFacts, ProviderError};
+pub use readiness::{ReadinessObservation, ReadinessReason};
 pub mod memory;
 pub use memory::{DeviceMemoryPool, MemoryError, MemoryLease};
 
